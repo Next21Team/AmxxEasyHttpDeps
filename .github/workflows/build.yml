@@ -1,0 +1,74 @@
+name: Build deps
+
+on:
+  push:
+    tags: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: write   # required to attach archives to a tagged release
+
+jobs:
+  build:
+    name: Ubuntu 14.04 i386 static deps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Download every tarball (and CMake) on the modern runner: Ubuntu 14.04's
+      # TLS stack is too old to reach github.com / curl.se reliably.
+      - name: Fetch sources (modern TLS host)
+        run: bash scripts/fetch-sources.sh
+
+      - name: Build in Ubuntu 14.04 container
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" -w /workspace \
+            ubuntu:14.04 bash -c '
+              set -e
+
+              # The stock trusty mirrors (archive.ubuntu.com / security.ubuntu.com)
+              # still serve packages; the ubuntu-toolchain-r PPA provides GCC 9.
+              apt-get update
+              apt-get install -y software-properties-common
+              add-apt-repository -y ppa:ubuntu-toolchain-r/test
+              apt-get update
+              apt-get install -y \
+                gcc-9 g++-9 gcc-9-multilib g++-9-multilib \
+                make perl xz-utils \
+                libc6-dev libc6-dev-i386
+
+              update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-9 90
+              update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-9 90
+
+              # glibc-2.19-compatible CMake fetched on the host by fetch-sources.sh
+              export PATH="/workspace/work/cmake/bin:$PATH"
+              cmake --version
+
+              bash scripts/build-all.sh
+            '
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: amxx-ezhttp-deps-linux-i386
+          path: artifacts/**
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Package release tarball
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tar -C artifacts -czf amxx-ezhttp-deps-linux-i386.tar.gz .
+          sha256sum amxx-ezhttp-deps-linux-i386.tar.gz | tee amxx-ezhttp-deps-linux-i386.tar.gz.sha256
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            amxx-ezhttp-deps-linux-i386.tar.gz
+            amxx-ezhttp-deps-linux-i386.tar.gz.sha256

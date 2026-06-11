@@ -1,0 +1,9 @@
+# Build trees, downloaded sources and the staging prefix
+/work/
+
+# Final dep/-layout output produced by scripts/assemble.sh
+/artifacts/
+
+# Packaged release tarball
+*.tar.gz
+*.tar.xz
